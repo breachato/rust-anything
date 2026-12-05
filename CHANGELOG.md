@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Python: `os.getlogin(`, `os.getuid(`, `os.getgid(`, `os.cpu_count(`,
+  `multiprocessing.cpu_count(` and `platform.node(` count as reading the environment, like
+  `getpass.getuser(`, `os.getpid(` and `socket.gethostname(`, so `bridge` keeps a function that
+  uses one in Python. Before, it was bridged and the recording held this machine's login name,
+  user id, core count or host name (#1567).
 - MCP: a `build_failed` from a call whose path is a repository (`app_front_door`, `app_wire`,
   `app_drift`, `app_lift`) says the compiler errors to fix are in `<repo>/rust/app`, instead of
   `rust-anything build <repo>`, which builds unit crates and failed on the folder it named. Calls
