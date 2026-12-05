@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- C#: `Environment.ExpandEnvironmentVariables`, `Environment.CommandLine`,
+  `Environment.SystemDirectory`, `Environment.Is64BitProcess` and `Environment.GetLogicalDrives`
+  count as reading the environment, like `Environment.GetEnvironmentVariable` and
+  `Environment.GetCommandLineArgs`, so `bridge` keeps a method that uses one in C# (#1574).
 - C# bridge: captures `Console.Out.Write` and `Console.Out.WriteLine` in recorded cases just
   like `Console.WriteLine`. Functions that use `Console.OpenStandardOutput` stay in C# because
   the raw stream bypasses the recorder's writer (#1573).
