@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- TS/JS: `process.pid`, `process.ppid`, `os.cpus(` and `os.availableParallelism(` count as
+  reading the environment, like `os.hostname(`, so `bridge` keeps a function that uses one in
+  TypeScript. `process.pid` is read as a whole member, so `process.pidfd` does not count (#1565).
 - C# bridge: captures `Console.Out.Write` and `Console.Out.WriteLine` in recorded cases just
   like `Console.WriteLine`. Functions that use `Console.OpenStandardOutput` stay in C# because
   the raw stream bypasses the recorder's writer (#1573).
