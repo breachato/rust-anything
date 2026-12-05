@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MCP `fuzz`, `go`, `bench` and `report` now validate zero numeric arguments before resolving paths, and report the tool argument name and value (for example, `` `cases` must be at least 1, not 0 ``) instead of CLI flags. `go` also reports a missing `agent` for `rounds` as `invalid_arguments` (#1310).
 - The tools reference no longer says `build`, `diff`, `shadow` and `spec_check` run the
   original's code: each open-world tool now names what it actually runs. `build` runs
   cargo, `diff` replays recorded cases against the built port, `shadow` runs `gofmt` for
@@ -96,6 +97,10 @@
 - Go: `os.Getpid()`, `os.Getppid()`, `os.Getuid()` and `os.Getgid()` count as reading the
   environment, and `time.Until()` as reading the clock, the mirror of `time.Since()`, so `bridge`
   keeps a function that calls one in Go and `analyze` counts it (#1455).
+- On Windows, usage lines and errors name `rust-anything`, not `rust-anything.exe`, so
+  `website_cli_help_matches_the_binary` passes there and `UPDATE_CLI_HELP=1` or `npm run cli-help`
+  no longer writes `.exe` into `website/content/cli-help.json`. `npm run cli-help` finds the built
+  `rust-anything.exe` and the Windows CI job runs `tests/cli_help.rs` (#1527 by @Plastic-time).
 - Swift: `FileManager.default.temporaryDirectory`, `NSUserName()` and `NSFullUserName()` count as
   reading the environment, as `NSTemporaryDirectory()` and `NSHomeDirectory()` do, so `bridge` keeps
   a function that calls one in Swift and `analyze` lists it under "State outside the arguments"
@@ -454,6 +459,9 @@
   stays in Ruby with the reason, as PHP does: the wrapper and the shadow define the method outside
   the original's module, where the constant raised `NameError`. Literal defaults are bridged as
   before (#1380 by @jakalijey).
+- Java and Kotlin: `bridge` and `analyze` count `new Date()`, `new java.util.Date()` and Kotlin's `Date()` as reading the clock, so a method that takes nothing and calls one stays in the original (#1446 by @jakalijey).
+- PHP: `bridge` and `analyze` count `new DateTime()`, `new DateTimeImmutable()` (also with a leading `\`), `date_create()`, `date_create_immutable()` and `hrtime()` as reading the clock (#1308 by @jakalijey).
+- Python: `bridge` counts `time.time_ns`, `time.monotonic_ns`, `time.perf_counter`, `time.perf_counter_ns` and `os.urandom` as clock or randomness reads, and `analyze` counts `time.monotonic`, `time.monotonic_ns`, `time.perf_counter` and `time.perf_counter_ns`, so both now name these `time` and `os` calls (#1320 by @jakalijey).
 
 ## 5.1.1 (2026-12-02)
 
