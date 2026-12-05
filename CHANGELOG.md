@@ -6,6 +6,41 @@
   `[IO.Path]::GetTempPath(` and `$PSHOME` count as reading the environment, like `$env:` and
   `[Environment]::`, so `bridge` keeps a function that uses one in PowerShell. `$PID` is read as
   a whole variable, so `$PidFile` does not count (#1576).
+- PHP: `realpath(`, `posix_getpid(`, `posix_getppid(`, `posix_getuid(`, `posix_geteuid(`,
+  `posix_getgid(`, `posix_getlogin(`, `posix_uname(`, `getmygid(` and `date_default_timezone_get(`
+  count as reading the environment, like `getmypid(` and `php_uname(`, so `bridge` keeps a function
+  that uses one in PHP. `$path->realpath(` and `Foo::realpath(` still do not count (#1571).
+- C#: `Environment.ExpandEnvironmentVariables`, `Environment.CommandLine`,
+  `Environment.SystemDirectory`, `Environment.Is64BitProcess` and `Environment.GetLogicalDrives`
+  count as reading the environment, like `Environment.GetEnvironmentVariable` and
+  `Environment.GetCommandLineArgs`, so `bridge` keeps a method that uses one in C# (#1574).
+- Java and Kotlin: `Runtime.getRuntime(` and `ProcessHandle.current(` count as reading the
+  environment, like `System.getenv(`, so `bridge` keeps a method that asks for the core count,
+  memory or process id in the source language. Before, it was bridged and the recording held this
+  machine's values (#1579).
+- Go: `user.Current(`, `user.LookupId(` (`os/user`), `runtime.NumCPU(` and `runtime.GOMAXPROCS(`
+  count as reading the environment, like `os.Getpid(` and `os.Hostname(`, so `bridge` keeps a
+  function that uses one in Go. Before, it was bridged and the recording held this machine's user
+  or core count (#1563).
+- Docs: the risk table in how-it-works (and the website's Analyze page) names C in "Clock and
+  random numbers" (`time`, `rand`, `clock_gettime`) and among the environment reads of "State
+  outside the arguments", which `analyze` already reports for C (#1584).
+- C bridge: the note after `bridge` names the library and header under the crate folder
+  (`rust/add/target/release/libadd_rs.a`, `rust/add/include/add_rs.h`) instead of paths
+  relative to a folder the user is not in, and names the shared library this platform builds:
+  `.so`, `.dylib`, or `.dll` with its `.dll.lib` on Windows, where the static library is
+  `add_rs.lib` (#1586).
+- C: `write(1, ...)`, `write(STDOUT_FILENO, ...)` (and `2` / `STDERR_FILENO`) and the
+  `<wchar.h>` prints (`wprintf`, `fwprintf`, `vwprintf`, `vfwprintf`, `putwchar`, `putwc`,
+  `fputwc`, `fputws`) are seen as printing, so a function that calls them stays in C instead of
+  being bridged. `write` to any other descriptor is not a print (#1582).
+- C exports that reach printing through same-file static helpers stay in C. The recording cannot
+  compare their output (#1640).
+- Python: `os.getlogin(`, `os.getuid(`, `os.getgid(`, `os.cpu_count(`,
+  `multiprocessing.cpu_count(` and `platform.node(` count as reading the environment, like
+  `getpass.getuser(`, `os.getpid(` and `socket.gethostname(`, so `bridge` keeps a function that
+  uses one in Python. Before, it was bridged and the recording held this machine's login name,
+  user id, core count or host name (#1567).
 - C# bridge: captures `Console.Out.Write` and `Console.Out.WriteLine` in recorded cases just
   like `Console.WriteLine`. Functions that use `Console.OpenStandardOutput` stay in C# because
   the raw stream bypasses the recorder's writer (#1573).
@@ -637,6 +672,8 @@
   (`getenv ('HOME')`, `time (NULL)`, `printf ("%d", x)`) counts as the call, in `bridge` and
   `analyze`, and a Python `print (x, file=sys.stderr)` still counts as writing elsewhere (#1499 by
   @iyazici00).
+- Python replay observes changes to dictionary insertion order in arguments. Re-record Python
+  cases that only changed key order. `--ignore-key-order` still permits a different order.
 
 ## 5.1.1 (2026-12-02)
 
