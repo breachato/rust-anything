@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Ruby: `Kernel.rand(` and `Kernel.puts` count as the global calls, as `Kernel::rand(` and
+  `Kernel::puts` already did, so `bridge` keeps a function that rolls `Kernel.rand` in Ruby and
+  gives one that prints with `Kernel.puts` a `stdout` parameter. `x.rand(`, `Foo.rand(` and
+  `MyKernel.rand(` still do not count (#1569).
 - C# bridge: captures `Console.Out.Write` and `Console.Out.WriteLine` in recorded cases just
   like `Console.WriteLine`. Functions that use `Console.OpenStandardOutput` stay in C# because
   the raw stream bypasses the recorder's writer (#1573).
