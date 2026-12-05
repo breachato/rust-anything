@@ -731,6 +731,20 @@ fn interpolation_end(lang: Lang, quote: u8, b: &[u8], open: usize, at: usize) ->
         }
         Lang::Swift if quote == b'"' && rest.starts_with(b"\\(") => (at + 2, b')'),
         Lang::Powershell if quote == b'"' && rest.starts_with(b"$(") => (at + 2, b')'),
+        Lang::Powershell
+            if quote == b'"'
+                && rest.first() == Some(&b'$')
+                && rest
+                    .get(1)
+                    .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+                && (at == 0 || b[at - 1] != b'`') =>
+        {
+            let name = rest[1..]
+                .iter()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b':'))
+                .count();
+            return Some(at + 1 + name);
+        }
         _ => return None,
     };
     let open_bracket = if close == b'}' { b'{' } else { b'(' };
@@ -2254,6 +2268,7 @@ mod tests {
                 "function F { param($X) [System.Environment]::GetEnvironmentVariable('HOME') + $X }",
             ),
             (Lang::Powershell, "function F { param($X) $X + $PID }"),
+            (Lang::Powershell, "function F { param($X) \"$X-$PID\" }"),
             (
                 Lang::Powershell,
                 "function F { param($X) [IO.Path]::GetTempPath() + $X }",
@@ -2288,6 +2303,15 @@ mod tests {
                 Lang::Powershell,
                 &[],
                 "function F { param($X) $PidFile + $X }"
+            ),
+            None
+        );
+        // An escaped `` `$PID `` in a string is text, not the variable.
+        assert_eq!(
+            reason(
+                Lang::Powershell,
+                &[],
+                "function F { param($X) \"$X-`$PID\" }"
             ),
             None
         );
