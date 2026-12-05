@@ -264,7 +264,18 @@ fn environment(lang: Lang) -> &'static [&'static str] {
             "Environment.GetCommandLineArgs",
             "AppContext.BaseDirectory",
         ],
-        Lang::Powershell => &["$env:", "[environment]::", "get-location", "$pwd", "$home"],
+        Lang::Powershell => &[
+            "$env:",
+            "[environment]::",
+            "get-location",
+            "$pwd",
+            "$home",
+            "[system.environment]::",
+            "$pid",
+            "[system.io.path]::gettemppath(",
+            "[io.path]::gettemppath(",
+            "$pshome",
+        ],
         Lang::Swift => &[
             "ProcessInfo",
             "FileManager.default.currentDirectoryPath",
@@ -760,7 +771,12 @@ fn is_ident(c: char) -> bool {
 const NOW_WITHOUT_ARGUMENTS: &[&str] = &["Time.new"];
 
 /// Members whose name is exactly this much: a longer identifier names another property.
-const WHOLE_MEMBERS: &[&str] = &["FileHandle.standardOutput", "FileHandle.standardError"];
+const WHOLE_MEMBERS: &[&str] = &[
+    "FileHandle.standardOutput",
+    "FileHandle.standardError",
+    // `$pid` is not `$pidfile` (#1576).
+    "$pid",
+];
 
 /// Whether `rest`, the text right after such a call, passes it an argument: `(2000, 1, 1)`, or
 /// `2000, 1, 1` with no parentheses. `()`, `.year`, the end of the line and a keyword such as
@@ -818,8 +834,9 @@ fn find_all<'a>(lang: Lang, hay: &'a str, needle: &'a str) -> impl Iterator<Item
         Some(stem) if !stem.is_empty() => (stem, true),
         _ => (needle, false),
     };
-    // These two name a property, so a longer member such as FileHandle.standardOutputEnabled
-    // is a different one and does not print. Other qualified needles are effects whatever
+    // These name a property or a variable, so a longer name such as
+    // FileHandle.standardOutputEnabled or $pidfile is a different one and does not count.
+    // Other qualified needles are effects whatever
     // follows them: Environment.TickCount64 still reads the clock.
     let whole = WHOLE_MEMBERS.contains(&needle);
     hay.match_indices(search).filter_map(move |(i, _)| {
@@ -886,8 +903,9 @@ const SYSTEM_NAMESPACES: &[&str] = &["System.IO.", "System.Diagnostics.", "Syste
 /// else.
 fn after_system_namespace(before: &str, whole_member: bool) -> bool {
     // `System.` is a .NET namespace, and no .NET type owns a `standardOutput` member: every
-    // whole-member needle is Swift's `FileHandle`, so a user-defined `System.FileHandle` there
-    // must not slip past the left-boundary check just because of the prefix.
+    // whole-member needle is Swift's `FileHandle` (or PowerShell's `$pid`, which has no dot),
+    // so a user-defined `System.FileHandle` there must not slip past the left-boundary check
+    // just because of the prefix.
     if whole_member {
         return false;
     }
@@ -2128,6 +2146,15 @@ mod tests {
             ),
             (Lang::Powershell, "function F { param($X) $env:HOME + $X }"),
             (
+                Lang::Powershell,
+                "function F { param($X) [System.Environment]::GetEnvironmentVariable('HOME') + $X }",
+            ),
+            (Lang::Powershell, "function F { param($X) $X + $PID }"),
+            (
+                Lang::Powershell,
+                "function F { param($X) [IO.Path]::GetTempPath() + $X }",
+            ),
+            (
                 Lang::C,
                 "int f(int x) {\n    return getenv(\"HOME\") ? x : 0;\n}",
             ),
@@ -2151,6 +2178,15 @@ mod tests {
                 "{lang:?}: {why:?}"
             );
         }
+        // A longer name is another member or variable (#1576).
+        assert_eq!(
+            reason(
+                Lang::Powershell,
+                &[],
+                "function F { param($X) $PidFile + $X }"
+            ),
+            None
+        );
         // The clock matters when nothing is passed: one recorded case is one moment.
         assert!(
             reason(

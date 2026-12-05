@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- PowerShell: `[System.Environment]::`, `$PID`, `[System.IO.Path]::GetTempPath(`,
+  `[IO.Path]::GetTempPath(` and `$PSHOME` count as reading the environment, like `$env:` and
+  `[Environment]::`, so `bridge` keeps a function that uses one in PowerShell. `$PID` is read as
+  a whole variable, so `$PidFile` does not count (#1576).
 - C# bridge: captures `Console.Out.Write` and `Console.Out.WriteLine` in recorded cases just
   like `Console.WriteLine`. Functions that use `Console.OpenStandardOutput` stay in C# because
   the raw stream bypasses the recorder's writer (#1573).
