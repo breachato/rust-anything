@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Java and Kotlin: `Runtime.getRuntime(` and `ProcessHandle.current(` count as reading the
+  environment, like `System.getenv(`, so `bridge` keeps a method that asks for the core count,
+  memory or process id in the source language. Before, it was bridged and the recording held this
+  machine's values (#1579).
 - C# bridge: captures `Console.Out.Write` and `Console.Out.WriteLine` in recorded cases just
   like `Console.WriteLine`. Functions that use `Console.OpenStandardOutput` stay in C# because
   the raw stream bypasses the recorder's writer (#1573).
