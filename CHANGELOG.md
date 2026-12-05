@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Go: `user.Current(`, `user.LookupId(` (`os/user`), `runtime.NumCPU(` and `runtime.GOMAXPROCS(`
+  count as reading the environment, like `os.Getpid(` and `os.Hostname(`, so `bridge` keeps a
+  function that uses one in Go. Before, it was bridged and the recording held this machine's user
+  or core count (#1563).
 - C# bridge: captures `Console.Out.Write` and `Console.Out.WriteLine` in recorded cases just
   like `Console.WriteLine`. Functions that use `Console.OpenStandardOutput` stay in C# because
   the raw stream bypasses the recorder's writer (#1573).
