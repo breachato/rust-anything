@@ -119,9 +119,15 @@ fn prints(lang: Lang) -> &'static [&'static str] {
             "os.Stdout",
             "os.Stderr",
             "println(",
+            "print(",
             "log.Print",
             "log.Fatal",
             "log.Panic",
+            "slog.Info(",
+            "slog.Warn(",
+            "slog.Error(",
+            "slog.Debug(",
+            "slog.Log(",
         ],
         Lang::Java => &["System.out.", "System.err."],
         Lang::Kotlin => &["println(", "print(", "System.out.", "System.err."],
@@ -182,6 +188,10 @@ fn environment(lang: Lang) -> &'static [&'static str] {
             "os.hostname(",
             "os.tmpdir(",
             "os.userInfo(",
+            "process.pid",
+            "process.ppid",
+            "os.cpus(",
+            "os.availableParallelism(",
         ],
         Lang::Python => &[
             "os.environ",
@@ -461,6 +471,11 @@ fn clock_and_random(lang: Lang) -> &'static [&'static str] {
             "DateTime.Today",
             "DateTimeOffset.Now",
             "DateTimeOffset.UtcNow",
+            // Also `GetLocalNow`, `GetTimestamp` and `LocalTimeZone`. A `TimeProvider`
+            // passed in as a parameter is not the singleton. The trailing dot is the member
+            // boundary: `TimeProvider.Systematic` is another member. `find` trims it from the
+            // reason, and `System.TimeProvider.System.` still matches.
+            "TimeProvider.System.",
             "Random",
             "Guid.NewGuid",
             // Also `Environment.TickCount64`.
@@ -825,6 +840,9 @@ const WHOLE_MEMBERS: &[&str] = &[
     "FileHandle.standardError",
     // `$pid` is not `$pidfile` (#1576).
     "$pid",
+    // `process.pid` is not `process.pidfd` (#1565).
+    "process.pid",
+    "process.ppid",
 ];
 
 /// Whether `rest`, the text right after such a call, passes it an argument: `(2000, 1, 1)`, or
@@ -895,8 +913,17 @@ fn find_all<'a>(lang: Lang, hay: &'a str, needle: &'a str) -> impl Iterator<Item
         // `$request->date(` or `ops->time(` (#1397).
         // A spread (`[...Date()]`) is not a member access.
         let spread = hay[..i].ends_with("...");
+        // Ruby's `Kernel.rand` and `Kernel.puts` are the global calls, as `Kernel::` is (#1569).
+        let kernel = lang == Lang::Ruby
+            && hay[..i].strip_suffix("Kernel.").is_some_and(|head| {
+                !head
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| is_ident(c) || c == '.')
+            });
         let continues = (before.is_some_and(|c| (is_ident(first) && is_ident(c)) || c == '.')
             && !spread
+            && !kernel
             || after_member_operator(lang, &hay[..i]))
             && !after_system_namespace(&hay[..i], whole);
         let rest = &hay[i + search.len()..];
@@ -952,9 +979,9 @@ const SYSTEM_NAMESPACES: &[&str] = &["System.IO.", "System.Diagnostics.", "Syste
 /// else.
 fn after_system_namespace(before: &str, whole_member: bool) -> bool {
     // `System.` is a .NET namespace, and no .NET type owns a `standardOutput` member: every
-    // whole-member needle is Swift's `FileHandle` (or PowerShell's `$pid`, which has no dot),
-    // so a user-defined `System.FileHandle` there must not slip past the left-boundary check
-    // just because of the prefix.
+    // whole-member needle is Swift's `FileHandle`, Node's `process` or PowerShell's `$pid`
+    // (which has no dot), so a user-defined `System.FileHandle` there must not slip past the
+    // left-boundary check just because of the prefix.
     if whole_member {
         return false;
     }
@@ -2081,6 +2108,17 @@ mod tests {
             .is_some()
         );
         assert!(reason(Lang::Go, &[], "func F() int { fmt.Println(1); return 2 }").is_some());
+        for code in [
+            "func F() int { print(1); return 2 }",
+            "func F() int { slog.Info(\"x\"); return 2 }",
+        ] {
+            assert!(reason(Lang::Go, &[], code).is_some(), "{code}");
+        }
+        assert_eq!(
+            find_all(Lang::Go, "fmt.Print(1); x.print(1); print(1)", "print(").count(),
+            1
+        );
+        assert!(reason(Lang::Go, &[], "func F() int { x.print(1); return 2 }").is_none());
         assert!(reason(Lang::Ruby, &[], "def f\n  puts 1\n  2\nend").is_some());
         assert!(reason(Lang::Php, &[], "function f() { echo 1; return 2; }").is_some());
         assert!(reason(Lang::Powershell, &[], "function F { Write-Host 1; 2 }").is_some());
@@ -2184,6 +2222,12 @@ mod tests {
             (Lang::Python, "def f(x):\n    return os.cpu_count() * x"),
             (Lang::Ts, "function f(x){ return process.env.HOME + x }"),
             (Lang::Ts, "function f(x){ return os.tmpdir() + x }"),
+            (Lang::Ts, "function f(x){ return process.pid + x }"),
+            (Lang::Ts, "function f(x){ return os.cpus().length * x }"),
+            (
+                Lang::Ts,
+                "function f(x){ return os.availableParallelism() * x }",
+            ),
             (
                 Lang::Go,
                 "func F(x string) string { return os.Getenv(\"HOME\") + x }",
@@ -2315,6 +2359,11 @@ mod tests {
             ),
             None
         );
+        // A longer name is another member or variable (#1565).
+        assert_eq!(
+            reason(Lang::Ts, &[], "function f(x){ return process.pidfd + x }"),
+            None
+        );
         // The clock matters when nothing is passed: one recorded case is one moment.
         assert!(
             reason(
@@ -2340,13 +2389,18 @@ mod tests {
         for code in [
             "public static long Uptime() => Environment.TickCount64;",
             "public static long Stamp() => System.Diagnostics.Stopwatch.GetTimestamp();",
+            "public static long Now() => TimeProvider.System.GetUtcNow().ToUnixTimeSeconds();",
+            "public static long Now() => System.TimeProvider.System.GetUtcNow().ToUnixTimeSeconds();",
         ] {
             assert!(reason(Lang::Csharp, &[], code).is_some(), "{code}");
         }
-        // A member of something else that is not the `System` namespace is not the clock.
+        // A member of something else that is not the `System` namespace is not the clock, and
+        // neither is a `TimeProvider` passed in as a parameter.
         for code in [
             "public static long Ticks() => clock.DateTime.Now.Ticks;",
             "public static long Ticks() => MySystem.DateTime.Now.Ticks;",
+            "public static long Now(TimeProvider provider) => provider.GetUtcNow().ToUnixTimeSeconds();",
+            "public static long Now() => TimeProvider.Systematic.GetUtcNow().ToUnixTimeSeconds();",
         ] {
             assert_eq!(reason(Lang::Csharp, &[], code), None, "{code}");
         }
@@ -2403,6 +2457,28 @@ mod tests {
             observed(Lang::Ruby, &[], "def self.say\n  Kernel::puts(1)\nend\n").prints,
             "Kernel::puts prints"
         );
+        assert!(reason(Lang::Ruby, &[], "def self.roll\n  Kernel.rand(6)\nend\n").is_some());
+        assert!(
+            observed(Lang::Ruby, &[], "def self.say\n  Kernel.puts(1)\nend\n").prints,
+            "Kernel.puts prints"
+        );
+        assert!(
+            observed(
+                Lang::Ruby,
+                &[],
+                "def self.say(w)\n  Kernel.puts w\n  w\nend\n"
+            )
+            .prints,
+            "Kernel.puts w prints"
+        );
+        // Another receiver is still not the global call.
+        for code in [
+            "def self.roll(x)\n  x.rand(6)\nend\n",
+            "def self.roll\n  Foo.rand(6)\nend\n",
+            "def self.roll\n  MyKernel.rand(6)\nend\n",
+        ] {
+            assert_eq!(reason(Lang::Ruby, &[], code), None, "{code}");
+        }
         assert!(
             reason(
                 Lang::Swift,
@@ -3019,6 +3095,18 @@ function f(): string {
                 Risk::ClockAndRandom,
             ),
             (
+                Lang::Csharp,
+                "X.cs",
+                "class X { static long F() { return TimeProvider.System.GetUtcNow().ToUnixTimeSeconds(); } }",
+                Risk::ClockAndRandom,
+            ),
+            (
+                Lang::Csharp,
+                "X.cs",
+                "class X { static long F() { return System.TimeProvider.System.GetUtcNow().ToUnixTimeSeconds(); } }",
+                Risk::ClockAndRandom,
+            ),
+            (
                 Lang::Kotlin,
                 "X.kt",
                 "fun f(): String? = System.getenv(\"A\")\n",
@@ -3098,6 +3186,24 @@ function f(): string {
                 Lang::C,
                 "sched.c",
                 "long elapsed(const struct clock_ops *ops, long start) {\n    return ops->time(0) - start;\n}\n",
+                Risk::ClockAndRandom,
+            ),
+            (
+                Lang::Csharp,
+                "X.cs",
+                "class X { static long F(TimeProvider provider) { return provider.GetUtcNow().ToUnixTimeSeconds(); } }",
+                Risk::ClockAndRandom,
+            ),
+            (
+                Lang::Csharp,
+                "X.cs",
+                "class X { static long F() { return MyTimeProvider.System.GetUtcNow().ToUnixTimeSeconds(); } }",
+                Risk::ClockAndRandom,
+            ),
+            (
+                Lang::Csharp,
+                "X.cs",
+                "class X { static long F() { return TimeProvider.Systematic.GetUtcNow().ToUnixTimeSeconds(); } }",
                 Risk::ClockAndRandom,
             ),
         ] {
